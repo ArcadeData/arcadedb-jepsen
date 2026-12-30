@@ -125,17 +125,24 @@
 
 (defn set-checker
   "Checker that verifies all acknowledged adds appear in the final reads.
-   An element is 'lost' if its add was :ok but it never appears in any read."
+   An element is 'lost' if its add was :ok before the latest successful read was
+   invoked, but it never appears in any read."
   []
   (reify checker/Checker
     (check [_ test history opts]
-      (let [;; Time of the last successful read invocation
+      (let [;; Invocation time of the latest-invoked successful read. The completion time
+            ;; would be wrong: a read may miss an add acknowledged while it was running.
             last-read-time (->> history
-                                (filter #(and (= :read (:f %)) (= :ok (:type %))))
-                                last
-                                :time)
-            ;; All values successfully added BEFORE the last read started.
-            ;; Adds that complete after the last read can't be expected to appear.
+                                (reduce (fn [[pending latest] {:keys [process type f time]}]
+                                          (cond
+                                            (not= :read f)    [pending latest]
+                                            (= :invoke type)  [(assoc pending process time) latest]
+                                            (= :ok type)      [pending (max (or latest 0)
+                                                                            (get pending process 0))]
+                                            :else             [pending latest]))
+                                        [{} nil])
+                                second)
+            ;; All values successfully added BEFORE that read started.
             added     (->> history
                            (filter #(and (= :add (:f %))
                                          (= :ok (:type %))

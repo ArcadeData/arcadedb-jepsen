@@ -165,20 +165,21 @@
    permits a read to return a NEWER cross-client value but not an OLDER one, which needs a
    global write order to distinguish). This checker instead verifies the property the
    bookmark path must always hold even when stale: every successful read returns a value
-   that some client actually wrote at some point (plus the initial nil). A read of a
+   that some client wrote, or may have written, at some point (plus the initial nil). A
+   write that timed out (:info) may have landed, so its value counts. A read of a
    never-written value is a genuine fault (fabricated/aborted read, G1a) and fails the
    test; a stale-but-real value passes."
   []
   (reify checker/Checker
     (check [_ _ history _]
       (let [completed (filter #(= :ok (:type %)) history)
-            written   (into #{nil}
+            written   (into #{nil}  ; :info ops may have taken effect
                             (mapcat (fn [op]
                                       (case (:f op)
                                         :write [(:value op)]
                                         :cas   (when (vector? (:value op)) [(second (:value op))])
                                         nil))
-                                    completed))
+                                    (filter #(#{:ok :info} (:type %)) history)))
             bad-reads (->> completed
                            (filter #(= :read (:f %)))
                            (remove #(contains? written (:value %)))

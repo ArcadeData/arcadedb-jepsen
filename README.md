@@ -39,7 +39,7 @@ Tests that no acknowledged writes are lost during replication. Inserts unique el
 
 ### Elle Workload (transaction isolation via cycle detection)
 
-Tests transaction isolation using Elle's dependency-graph cycle detection. Executes multi-key read/write transactions and checks for anomalies: G0 (dirty write), G1a/G1b (dirty/intermediate reads), G2 (anti-dependency), and lost updates. G1c is excluded because writes commit atomically while reads execute as separate HTTP calls after the transaction commits, making circular information flow cycles a test implementation artifact rather than a real isolation violation.
+Tests transaction isolation using Elle's dependency-graph cycle detection. Executes multi-key read/write transactions and checks for G0 (dirty write), G1a/G1b/G1c (aborted reads, intermediate reads, circular information flow), internal consistency and lost updates. Read skew and write skew (G-single, G2) are not failures: ArcadeDB documents them as possible under `REPEATABLE_READ`, which detects write-write conflicts only.
 
 | Nemesis | Result |
 |---------|--------|
@@ -153,7 +153,7 @@ In **linearizable mode** (recommended for Jepsen testing), the leader verifies i
 |----------|---------------|---------|
 | **bank** | ACID transactions: transfers between 5 accounts, checks total balance conservation (5000) | Custom conservation checker |
 | **set** | Replication completeness: inserts unique elements, verifies none are lost | Custom set checker |
-| **elle** | Transaction isolation: multi-key read/write txns, checks for G0/G1a/G1b/G2/lost-update | Elle cycle-detection checker |
+| **elle** | Transaction isolation: multi-key read/write txns, checks for G0/G1a/G1b/G1c/internal/lost-update | Elle cycle-detection checker |
 | **register** | Linearizability: single-key read/write/CAS, all operations routed to the leader | Knossos linearizability checker |
 | **register-follower** | Linearizability of reads routed to a follower with `LINEARIZABLE` + no bookmark (ReadIndex path) | Knossos linearizability checker |
 | **register-bookmark** | Read-your-writes of reads routed to a follower with `LINEARIZABLE` + write-derived bookmark | Knossos linearizability checker |

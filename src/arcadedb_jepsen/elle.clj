@@ -1,10 +1,11 @@
 (ns arcadedb-jepsen.elle
   "Elle rw-register workload for ArcadeDB Jepsen tests.
    Executes multi-key read/write transactions and uses Elle's cycle-detection
-   algorithm to verify transaction isolation. Detects anomalies including:
-   - G0 (dirty write), G1a/b/c (dirty/intermediate reads)
-   - G2 (anti-dependency), lost updates, write skew
-   This is the gold standard for transaction isolation testing."
+   algorithm to verify transaction isolation. Detects:
+   - G0 (dirty write), G1a/b/c (aborted/intermediate reads, circular information flow)
+   - internal inconsistency and lost updates
+   Read skew and write skew (G-single, G2) are not failures: ArcadeDB documents them as
+   possible under REPEATABLE_READ."
   (:require [arcadedb-jepsen.client :as ac]
             [clojure.string :as str]
             [clojure.tools.logging :refer [info warn]]
@@ -131,12 +132,14 @@
                        :max-writes-per-key 64})
    :checker   (reify checker/Checker
                 (check [_ test history opts]
-                  ;; Reads run inside the transaction, so internal consistency and
-                  ;; G1c are checked too (Elle includes G1c when G2 is requested).
-                  ;; Real-time ordering is left out: HTTP latency between a commit and
-                  ;; the next request makes it untestable from the client.
-                  (rw/check (merge {:anomalies         [:G0 :G1a :G1b :G2
-                                                        :lost-update]
-                                    :additional-graphs []}
+                  ;; Check what ArcadeDB promises for REPEATABLE_READ, not Adya's level of
+                  ;; that name: pages are pinned at first read and only write-write
+                  ;; conflicts are detected, so G-single and G2 are allowed (see
+                  ;; Database.TRANSACTION_ISOLATION_LEVEL in ArcadeDB). That is read
+                  ;; committed plus internal consistency and no lost updates.
+                  ;; :consistency-models must be explicit: Elle defaults to
+                  ;; :strict-serializable, whatever :anomalies says.
+                  (rw/check (merge {:consistency-models [:read-committed]
+                                    :anomalies          [:internal :lost-update]}
                                    opts)
                             history)))})

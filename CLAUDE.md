@@ -31,7 +31,8 @@ docker exec jepsen-control sh -c 'cd /jepsen && lein run test --local-dist --wor
 
 ### Compilation Check
 ```bash
-lein check    # Verifies all 10 namespaces compile cleanly
+lein check    # Verifies all namespaces compile cleanly
+lein test     # Checker regression tests (no cluster needed)
 ```
 
 ## Project Structure
@@ -71,7 +72,7 @@ docker/jepsen-log-to-junit.py - CI-only: converts a sweep's console log into JUn
 
 - **bank**: Creates 5 accounts with 1000 each, runs concurrent transfers, checks total balance is always 5000. Tests ACID under replication.
 - **set**: Inserts unique elements concurrently, reads all at the end, verifies no acknowledged write was lost.
-- **elle**: Multi-key read/write transactions; Elle's dependency-graph cycle detection checks for G0, G1a, G1b, G1c, G2, internal consistency and lost updates. Each transaction's micro-ops run in order inside one `sqlscript` REPEATABLE_READ transaction; read `i` is bound to `$ri` and returned via `RETURN {"ri": $ri, ...}`, so read values are the ones seen inside the transaction (never read after commit, which produces false G1c cycles).
+- **elle**: Multi-key read/write transactions; Elle's dependency-graph cycle detection checks for G0, G1a, G1b, G1c, internal consistency and lost updates. G-single and G2 (read/write skew) are allowed, because ArcadeDB documents them as possible under REPEATABLE_READ; `:consistency-models` must stay explicit, since Elle defaults to strict-serializable. Each transaction's micro-ops run in order inside one `sqlscript` REPEATABLE_READ transaction; read `i` is bound to `$ri` and returned via `RETURN {"ri": $ri, ...}`, so read values are the ones seen inside the transaction (never read after commit, which produces false G1c cycles).
 - **register**: Single-key read/write/CAS checked by Knossos for linearizability. Uses leader-routing to test the strongest consistency guarantee. The Knossos check goes through `register/bounded-linearizable`: a 10-minute search budget per test, shared across keys, after which keys report `:valid? :unknown` (`:cause :timeout`) instead of searching for hours on histories with many indeterminate ops. `register-follower` uses the same checker.
 - **register-follower**: Same as register, but READS are routed to a non-leader with `X-ArcadeDB-Read-Consistency: LINEARIZABLE` and no bookmark. Exercises the Ratis `sendReadOnly` ReadIndex path (`RaftHAServer.ensureLinearizableFollowerRead()`). Writes still go to the leader.
 - **register-bookmark**: Same as register-follower, but each write's `X-ArcadeDB-Commit-Index` response header is captured and echoed back as `X-ArcadeDB-Read-After` on subsequent reads. Tests the bookmark-wait follower path (cheaper than ReadIndex; read-your-writes for the caller, not global linearizability).
@@ -93,7 +94,7 @@ LazyFS is **a nemesis, not a workload** — any of the workloads above can run u
 
 ## Batch Runners
 
-- `./run-all-tests.sh [time-limit]` — 34-test baseline sweep. **Do not modify**: used by the reported 34/34 pass.
+- `./run-all-tests.sh [time-limit]` — 34-test baseline sweep. **Do not modify the test matrix**: used by the reported 34/34 pass. All sweeps classify a run on the last `:valid?` in its output (the top-level verdict); `docker/sweep-verdict.test.sh` checks this.
 - `./run-follower-tests.sh [time-limit]` — 14-test follower-read sweep. Always sets `--read-consistency linearizable` so the follower paths are exercised. Shortens partition/all variants to 30s.
 - `./run-lazyfs-tests.sh [time-limit]` — 10-test LazyFS power-loss sweep (5 workloads × {`lazyfs`, `all+lazyfs`}). Auto-enables production mode; `all+lazyfs` runs and every `register*` run are shortened to 30s (Knossos blows up on the indeterminate ops a power loss leaves behind).
 - `./run-ha-convergence-tests.sh [time-limit]` — 6-test replica-health sweep (ha-convergence × {none, partition, kill, pause, all, all+lazyfs}). After each run heals + settles, reads every node directly and checks liveness/convergence/completeness (targets #4740 phase-2 divergence + #4728 stalled-replica recovery). `all+lazyfs` runs in production mode at 30s.
