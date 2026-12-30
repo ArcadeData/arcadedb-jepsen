@@ -50,10 +50,13 @@ for WORKLOAD in "${WORKLOADS[@]}"; do
 
     echo "$OUTPUT"
 
-    if echo "$OUTPUT" | grep -q ":valid? true"; then
+    # Classify on the TOP-LEVEL :valid? (the LAST one in the results map). A plain
+    # grep ":valid? true" is unreliable: nested :perf/:clock entries are always true.
+    VERDICT=$(echo "$OUTPUT" | grep -oE ':valid\? (true|false|:unknown)' | tail -1)
+    if [ "$VERDICT" = ":valid? true" ]; then
       STATUS="PASS"
       PASS=$((PASS + 1))
-    elif echo "$OUTPUT" | grep -q ":valid? :unknown"; then
+    elif [ "$VERDICT" = ":valid? :unknown" ] || [ -z "$VERDICT" ]; then
       STATUS="UNKNOWN"
       FAIL=$((FAIL + 1))
     else
